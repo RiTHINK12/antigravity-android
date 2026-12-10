@@ -43,43 +43,88 @@ public final class UpdateChecker {
         if (activity == null || !CHECKED.compareAndSet(false, true)) {
             return;
         }
-        showOneTimeSupportDialog(activity);
         runCheck(activity, true, null);
     }
 
     public static void showOneTimeSupportDialog(final Activity activity) {
         try {
-            android.content.SharedPreferences prefs = activity.getSharedPreferences("agy_prefs", Context.MODE_PRIVATE);
-            if (prefs.getBoolean("support_prompt_shown", false)) {
+            if (activity == null) return;
+            final android.content.SharedPreferences prefs = activity.getSharedPreferences("agy_prefs", Context.MODE_PRIVATE);
+            if (prefs.getBoolean("support_prompt_shown_v2", false)) {
                 return;
             }
-            prefs.edit().putBoolean("support_prompt_shown", true).apply();
             activity.runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
                     if (activity.isFinishing() || activity.isDestroyed()) {
                         return;
                     }
+                    float d = activity.getResources().getDisplayMetrics().density;
+                    int pad = (int) (18 * d);
+                    android.widget.LinearLayout box = new android.widget.LinearLayout(activity);
+                    box.setOrientation(android.widget.LinearLayout.VERTICAL);
+                    box.setPadding(pad, (int) (8 * d), pad, (int) (4 * d));
+
+                    android.widget.Button btnMe = new android.widget.Button(activity);
+                    btnMe.setText("Follow @RiTHINK12");
+                    btnMe.setAllCaps(false);
+                    btnMe.setOnClickListener(new android.view.View.OnClickListener() {
+                        @Override
+                        public void onClick(android.view.View v) {
+                            try {
+                                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RiTHINK12")));
+                            } catch (Throwable ignored) {}
+                        }
+                    });
+                    box.addView(btnMe);
+
+                    android.widget.Button btnOrig = new android.widget.Button(activity);
+                    btnOrig.setText("Follow @werdio325-png (Credits)");
+                    btnOrig.setAllCaps(false);
+                    android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.topMargin = (int) (8 * d);
+                    btnOrig.setLayoutParams(lp);
+                    btnOrig.setOnClickListener(new android.view.View.OnClickListener() {
+                        @Override
+                        public void onClick(android.view.View v) {
+                            try {
+                                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/werdio325-png")));
+                            } catch (Throwable ignored) {}
+                        }
+                    });
+                    box.addView(btnOrig);
+
+                    final android.widget.CheckBox dontShow = new android.widget.CheckBox(activity);
+                    dontShow.setText("Don't show this again");
+                    android.widget.LinearLayout.LayoutParams clp = new android.widget.LinearLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+                    clp.topMargin = (int) (10 * d);
+                    dontShow.setLayoutParams(clp);
+                    box.addView(dontShow);
+
                     new AlertDialog.Builder(activity)
                             .setTitle("Show Support")
-                            .setMessage("Thank you for using Antigravity for Android (PC-Parity Edition)!\n\nFollow the creators on GitHub to support future updates:")
-                            .setPositiveButton("Follow @RiTHINK12", new DialogInterface.OnClickListener() {
+                            .setMessage("Thank you for using Antigravity for Android! Follow the creators on GitHub:")
+                            .setView(box)
+                            .setNegativeButton("Cancel", new DialogInterface.OnClickListener() {
                                 @Override
                                 public void onClick(DialogInterface dialog, int which) {
-                                    try {
-                                        activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RiTHINK12")));
-                                    } catch (Throwable ignored) {}
+                                    if (dontShow.isChecked()) {
+                                        prefs.edit().putBoolean("support_prompt_shown_v2", true).apply();
+                                    }
                                 }
                             })
-                            .setNeutralButton("Follow @werdio325-png", new DialogInterface.OnClickListener() {
+                            .setOnCancelListener(new DialogInterface.OnCancelListener() {
                                 @Override
-                                public void onClick(DialogInterface dialog, int which) {
-                                    try {
-                                        activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/werdio325-png")));
-                                    } catch (Throwable ignored) {}
+                                public void onCancel(DialogInterface dialog) {
+                                    if (dontShow.isChecked()) {
+                                        prefs.edit().putBoolean("support_prompt_shown_v2", true).apply();
+                                    }
                                 }
                             })
-                            .setNegativeButton("Close", null)
                             .show();
                 }
             });

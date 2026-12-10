@@ -216,6 +216,7 @@ public class MainActivity extends Activity
     public void dismissSplash() {
         Log.i(TAG, "dismissSplash: fading out splashView (280ms)");
         splash.dismiss();
+        UpdateChecker.showOneTimeSupportDialog(this);
     }
 
     public boolean isDesktopMode() {
