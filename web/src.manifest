@@ -56,3 +56,10 @@ src/patches/startup_ready/console-hook.js
 src/patches/startup_ready/detect-ui.js
 src/patches/startup_ready/arm.js
 src/patches/startup_ready/public-api.js
+
+bundle iife patches/pc_parity_ui.js
+src/patches/pc_parity_ui/gateway.js
+src/patches/pc_parity_ui/ide-bridge.js
+src/patches/pc_parity_ui/marketplace.js
+src/patches/pc_parity_ui/panels.js
+src/patches/pc_parity_ui/public-api.js

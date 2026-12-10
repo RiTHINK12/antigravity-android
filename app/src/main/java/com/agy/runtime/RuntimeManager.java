@@ -135,6 +135,10 @@ public final class RuntimeManager {
         // Stable across builds: HOME/.gemini/<APP_DATA_DIR_NAME>.
         cmd.add("--app_data_dir");
         cmd.add(RuntimePaths.APP_DATA_DIR_NAME);
+        cmd.add("--api_server_url");
+        cmd.add("https://generativelanguage.googleapis.com");
+        cmd.add("--cloud_code_endpoint");
+        cmd.add("https://daily-cloudcode-pa.googleapis.com");
         cmd.add("--web_bundle_path");
         cmd.add(getWebDir().getAbsolutePath());
         cmd.add("--enable_sidecars");

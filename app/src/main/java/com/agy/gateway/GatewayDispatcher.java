@@ -16,6 +16,10 @@ public final class GatewayDispatcher {
     private final PowerHandler powerHandler;
     private final ClipboardHandler clipboardHandler;
     private final DeviceHandler deviceHandler;
+    private final StorageFsHandler storageFsHandler;
+    private final AppInspectorHandler appInspectorHandler;
+    private final AgentBrowserHandler agentBrowserHandler;
+    private final PluginsHandler pluginsHandler;
     private final LogRingBuffer logBuffer;
     private final com.agy.log.CommandHistory commandHistory;
     private final ExecHandler execHandler;
@@ -26,9 +30,13 @@ public final class GatewayDispatcher {
         this.powerHandler = new PowerHandler(context);
         this.clipboardHandler = new ClipboardHandler(context);
         this.deviceHandler = new DeviceHandler(context);
+        this.storageFsHandler = new StorageFsHandler(context);
         this.logBuffer = logBuffer;
         this.commandHistory = new com.agy.log.CommandHistory();
         this.execHandler = new ExecHandler(context, this.commandHistory, logBuffer);
+        this.appInspectorHandler = new AppInspectorHandler(context, this.execHandler);
+        this.agentBrowserHandler = new AgentBrowserHandler(context);
+        this.pluginsHandler = new PluginsHandler(context);
     }
 
     public JSONObject dispatch(String command, JSONObject payload) {
@@ -87,6 +95,40 @@ public final class GatewayDispatcher {
                     crashResp.put("crash", latest != null ? latest : JSONObject.NULL);
                 } catch (Exception ignored) {}
                 return crashResp;
+            case "fs_status":
+                return storageFsHandler.handleStatus();
+            case "fs_list":
+                return storageFsHandler.handleList(payload);
+            case "fs_mkdir":
+                return storageFsHandler.handleMkdir(payload);
+            case "fs_read":
+                return storageFsHandler.handleRead(payload);
+            case "fs_write":
+                return storageFsHandler.handleWrite(payload);
+            case "fs_open_permissions":
+                return storageFsHandler.handleOpenAllFilesPermission();
+            case "apps_permissions":
+                return appInspectorHandler.handlePermissions();
+            case "apps_open_permission":
+                return appInspectorHandler.handleOpenPermission(payload);
+            case "apps_packages":
+                return appInspectorHandler.handlePackages(payload);
+            case "apps_running":
+                return appInspectorHandler.handleRunning(payload);
+            case "apps_inspect":
+                return appInspectorHandler.handleInspect(payload);
+            case "apps_deploy":
+                return appInspectorHandler.handleDeploy(payload);
+            case "apps_ports":
+                return appInspectorHandler.handlePorts();
+            case "agent_browser":
+                return agentBrowserHandler.handle(payload);
+            case "plugins_list":
+                return pluginsHandler.handleList(payload);
+            case "plugins_save_mcp":
+                return pluginsHandler.handleSaveMcp(payload);
+            case "check_update":
+                return com.agy.ui.UpdateChecker.checkNowBlocking(com.agy.ui.MainActivity.activeActivity);
             default:
                 JSONObject err = new JSONObject();
                 try {

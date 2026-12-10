@@ -68,6 +68,7 @@ public class MainActivity extends Activity
     private WebViewHost webViewHost;
     private SplashController splash;
     private FrameLayout rootLayout;
+    private com.agy.ui.picker.StoragePickerDialog activePickerDialog;
 
     private boolean appLoaded = false;
     private boolean activityResumed = false;
@@ -153,6 +154,7 @@ public class MainActivity extends Activity
         setContentView(rootLayout);
 
         rootLayout.addView(webViewHost.getWebView(), ViewParams.full());
+        com.agy.browser.InAppBrowserManager.getInstance(this).attachActivity(this, rootLayout, themeManager);
 
         splash = new SplashController(this, themeManager, rootLayout);
         splash.setRetryListener(this::retryCore);
@@ -162,9 +164,10 @@ public class MainActivity extends Activity
         splash.installExitAnimation(this);
 
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
-        requestStoragePermissions();
+        requestAllStartupPermissions();
 
         startCoreService();
+        UpdateChecker.checkOnceInBackground(this);
     }
 
     private void startCoreService() {
@@ -237,6 +240,7 @@ public class MainActivity extends Activity
         if (androidBridge != null) {
             androidBridge.setActivity(null);
         }
+        com.agy.browser.InAppBrowserManager.getInstance(this).detachActivity(this);
         if (rootLayout != null) {
             rootLayout.removeAllViews();
         }
@@ -300,6 +304,9 @@ public class MainActivity extends Activity
             AppLifecycle.resume(webViewHost.getWebView());
         }
         refreshTheme();
+        if (activePickerDialog != null && activePickerDialog.isShowing()) {
+            activePickerDialog.refreshPermissionAndListing();
+        }
         handler.removeCallbacks(pollServer);
         handler.post(pollServer);
     }
@@ -318,8 +325,111 @@ public class MainActivity extends Activity
 
     @Override
     public void onBackPressed() {
+        com.agy.browser.InAppBrowserManager browser = com.agy.browser.InAppBrowserManager.getInstance(this);
+        if (browser.isVisible()) {
+            browser.setVisible(false);
+            return;
+        }
         if (!BackNavigator.handle(webViewHost != null ? webViewHost.getWebView() : null)) {
             super.onBackPressed();
+        }
+    }
+
+    public static void dispatchPromptResponse(final String promptId, final int actionIndex, final String replyText) {
+        final MainActivity act = activeActivity;
+        if (act == null) return;
+        act.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (act.webViewHost != null && act.webViewHost.getWebView() != null) {
+                    android.webkit.WebView wv = act.webViewHost.getWebView();
+                    try {
+                        wv.onResume();
+                        wv.resumeTimers();
+                    } catch (Throwable ignored) {}
+                    String js = "window.__agPromptRespond && window.__agPromptRespond("
+                            + org.json.JSONObject.quote(promptId != null ? promptId : "") + ","
+                            + actionIndex + ","
+                            + org.json.JSONObject.quote(replyText != null ? replyText : "") + ");";
+                    wv.evaluateJavascript(js, null);
+                }
+            }
+        });
+    }
+
+    public void evaluateMainJs(final String js) {
+        if (webViewHost != null && webViewHost.getWebView() != null) {
+            webViewHost.getWebView().post(new Runnable() {
+                @Override
+                public void run() {
+                    if (webViewHost != null && webViewHost.getWebView() != null) {
+                        webViewHost.getWebView().evaluateJavascript(js, null);
+                    }
+                }
+            });
+        }
+    }
+
+    private void requestAllStartupPermissions() {
+        requestStoragePermissions();
+        android.content.SharedPreferences prefs = getSharedPreferences("agy_startup_perms", MODE_PRIVATE);
+        if (prefs.getBoolean("prompted_v2", false)) {
+            return;
+        }
+        prefs.edit().putBoolean("prompted_v2", true).apply();
+
+        // Standard runtime permissions upfront
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            List<String> runtimePerms = new ArrayList<>();
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                runtimePerms.add("android.permission.POST_NOTIFICATIONS");
+            }
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                runtimePerms.add(android.Manifest.permission.RECORD_AUDIO);
+            }
+            if (!runtimePerms.isEmpty()) {
+                try {
+                    requestPermissions(runtimePerms.toArray(new String[0]), REQUEST_STORAGE);
+                } catch (Throwable ignored) {}
+            }
+        }
+
+        // Check special Android permissions once at startup and prompt cleanly if missing
+        final com.agy.gateway.handlers.AppInspectorHandler inspector = new com.agy.gateway.handlers.AppInspectorHandler(this, null);
+        org.json.JSONObject perms = inspector.handlePermissions();
+        final boolean needAllFiles = !perms.optBoolean("allFilesAccess", true);
+        final boolean needInstall = !perms.optBoolean("installPackages", true);
+        final boolean needUsage = !perms.optBoolean("usageStats", true);
+        final boolean needBattery = !perms.optBoolean("batteryUnrestricted", true);
+
+        if (needAllFiles || needInstall || needUsage || needBattery) {
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (isFinishing()) return;
+                    StringBuilder msg = new StringBuilder("Antigravity needs device permissions for full PC-like access:\n");
+                    if (needAllFiles) msg.append("- All Files Access\n");
+                    if (needInstall) msg.append("- Install Unknown Apps\n");
+                    if (needUsage) msg.append("- Usage Access (running apps)\n");
+                    if (needBattery) msg.append("- Unrestricted Battery\n");
+                    new android.app.AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Grant Device Permissions")
+                            .setMessage(msg.toString().trim())
+                            .setPositiveButton("Grant", new android.content.DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(android.content.DialogInterface d, int w) {
+                                    try {
+                                        String kind = needAllFiles ? "all_files"
+                                                : (needInstall ? "install_packages"
+                                                : (needUsage ? "usage_stats" : "battery"));
+                                        inspector.handleOpenPermission(new org.json.JSONObject().put("kind", kind));
+                                    } catch (Throwable ignored) {}
+                                }
+                            })
+                            .setNegativeButton("Later", null)
+                            .show();
+                }
+            }, 1200);
         }
     }
 
@@ -429,16 +539,36 @@ public class MainActivity extends Activity
     public static final int REQUEST_DIR_CHOOSER = 2002;
 
     public void launchDirectoryPicker() {
+        launchSafDirectoryPicker();
+    }
+
+    private void launchSafDirectoryPicker() {
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
             startActivityForResult(intent, REQUEST_DIR_CHOOSER);
         } catch (Throwable t) {
             Log.w(TAG, "Cannot launch directory picker: " + t.getMessage());
-            if (webViewHost != null && webViewHost.getWebView() != null) {
-                webViewHost.getWebView().evaluateJavascript("window.__onDirectoryPicked && window.__onDirectoryPicked(null);", null);
-            }
+            deliverDirectoryPicked(null);
+        }
+    }
+
+    private void deliverDirectoryPicked(final String path) {
+        if (path != null && !path.isEmpty()) {
+            com.agy.gateway.handlers.StorageFsHandler.registerGitSafeDirectoryAsync(this, path);
+        }
+        if (webViewHost != null && webViewHost.getWebView() != null) {
+            webViewHost.getWebView().post(new Runnable() {
+                @Override
+                public void run() {
+                    String jsArg = path != null ? org.json.JSONObject.quote(path) : "null";
+                    webViewHost.getWebView().evaluateJavascript(
+                            "window.__onDirectoryPicked && window.__onDirectoryPicked(" + jsArg + ");", null);
+                }
+            });
         }
     }
 
@@ -450,10 +580,12 @@ public class MainActivity extends Activity
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 Uri treeUri = data.getData();
                 try {
-                    grantUriPermission(getPackageName(), treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    grantUriPermission(getPackageName(), treeUri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 } catch (Throwable ignored) {}
                 try {
-                    getContentResolver().takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    getContentResolver().takePersistableUriPermission(treeUri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 } catch (Throwable ignored) {}
                 realPath = com.agy.util.DocumentsContractHelper.resolveTreeUriToPath(this, treeUri);
             }

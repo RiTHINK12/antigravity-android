@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""
+agy-android - Android System, App Inspection, Storage & Deployment CLI.
+Gives the Antigravity agent PC-like inspection & deployment control on Android.
+"""
+import json
+import os
+import sys
+import urllib.request
+
+
+def resolve_gateway_url():
+    if os.environ.get("AGY_GATEWAY_URL"):
+        return os.environ["AGY_GATEWAY_URL"]
+    home = os.environ.get("HOME", "")
+    for pfile in [
+        os.path.join(home, "logs", "gateway.port"),
+        "/data/user/0/com.agy.dev/files/logs/gateway.port",
+        "/data/user/0/com.agy/files/logs/gateway.port",
+    ]:
+        if os.path.isfile(pfile):
+            try:
+                p = open(pfile, "r", encoding="utf-8").read().strip()
+                if p.isdigit():
+                    return f"http://127.0.0.1:{p}/gateway"
+            except Exception:
+                pass
+    return "http://127.0.0.1:45160/gateway"
+
+
+def gw(command, payload=None):
+    url = resolve_gateway_url()
+    body = json.dumps({"command": command, "payload": payload or {}}).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=25.0) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+USAGE = """Usage: agy-android <subcommand> [args]
+  permissions                 Check All Files, Usage Stats, Install, Battery, Shizuku status
+  running                     List recent foreground & running apps + top activity
+  packages [query] [--sys]    List installed packages
+  inspect <mode> [pkg]        mode: logcat | ui | screenshot | dumpsys | ports
+  deploy <apk_path>           Install APK via Shizuku or Android package installer
+  launch <package>            Launch installed app by package name
+  stop <package>              Force-stop app via Shizuku
+  ports                       List listening TCP ports (/proc/net/tcp)
+  ls <path>                   List directory (uses storage + Shizuku fallback)
+  mkdir <path>                Create directory (e.g. inside /storage/emulated/0/Download)
+"""
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help", "help"):
+        print(USAGE)
+        return 0
+    sub = args[0].lower()
+    rest = args[1:]
+    try:
+        if sub == "permissions":
+            res = gw("apps_permissions")
+        elif sub == "running":
+            res = gw("apps_running")
+        elif sub == "packages":
+            include_sys = "--sys" in rest or "--system" in rest
+            q = next((a for a in rest if not a.startswith("-")), "")
+            res = gw("apps_packages", {"query": q, "include_system": include_sys})
+        elif sub == "inspect":
+            mode = rest[0] if rest else "logcat"
+            pkg = rest[1] if len(rest) > 1 else ""
+            res = gw("apps_inspect", {"mode": mode, "package": pkg})
+        elif sub == "deploy":
+            if not rest:
+                print("Usage: agy-android deploy <apk_path>", file=sys.stderr)
+                return 2
+            res = gw("apps_deploy", {"action": "install", "apk_path": rest[0]})
+        elif sub == "launch":
+            res = gw("apps_deploy", {"action": "launch", "package": rest[0] if rest else ""})
+        elif sub == "stop":
+            res = gw("apps_deploy", {"action": "stop", "package": rest[0] if rest else ""})
+        elif sub == "ports":
+            res = gw("apps_ports")
+        elif sub == "ls":
+            res = gw("fs_list", {"path": rest[0] if rest else "/storage/emulated/0/Download"})
+        elif sub == "mkdir":
+            res = gw("fs_mkdir", {"path": rest[0] if rest else ""})
+        else:
+            print(USAGE, file=sys.stderr)
+            return 2
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok", False) else 1
+    except Exception as e:
+        print(json.dumps({"ok": False, "error": str(e)}), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

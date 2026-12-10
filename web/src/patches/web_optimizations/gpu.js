@@ -15,7 +15,10 @@ function installGpu(doc) {
         ' -webkit-overflow-scrolling: touch; }' +
         '[role="listitem"], .message-row, .artifact-viewer {' +
         ' contain: layout style; }' +
-        '*{ -webkit-tap-highlight-color: transparent; }';
+        '*{ -webkit-tap-highlight-color: transparent !important; }' +
+        '*:focus, *:focus-visible { outline-color: rgba(148,163,184,0.3) !important; }' +
+        '[class*="backdrop-blur"] { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }' +
+        '[class*="transition"] { transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }';
       (doc.head || doc.documentElement).appendChild(gpu);
     }
   } catch (e) {}

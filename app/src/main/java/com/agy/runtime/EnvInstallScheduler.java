@@ -31,8 +31,12 @@ public final class EnvInstallScheduler {
                 try {
                     boolean fresh = EnvInstaller.install(rm.appContext());
                     EnvBundleManifest manifest = EnvBundleManifest.load(rm.appContext().getAssets());
+                    java.util.List<String> seeds = manifest.seedPackages;
+                    if (seeds == null || seeds.isEmpty()) {
+                        seeds = java.util.Arrays.asList("python", "git", "nodejs");
+                    }
                     boolean seeded = SeedPackageInstaller.installDefaults(
-                            rm.appContext(), EnvInstaller.prefix(rm.appContext()), manifest.seedPackages);
+                            rm.appContext(), EnvInstaller.prefix(rm.appContext()), seeds);
                     // The core is glibc and must not inherit bionic's LD_* vars,
                     // so bridges set the bionic env for each child only. Seeded
                     // packages can add commands, so refresh the bridge inventory after them.

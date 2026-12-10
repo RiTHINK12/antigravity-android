@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""
+agent-browser - Vercel agent-browser compatible CLI & MCP server for Antigravity Android.
+Drives the built-in Chromium InAppBrowserManager via SystemGatewayServer (127.0.0.1:45160)
+with compact accessibility-tree snapshots (@e1, @e2 refs), DOM actions, screenshots, and MCP.
+"""
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+
+def resolve_gateway_url():
+    if os.environ.get("AGY_GATEWAY_URL"):
+        return os.environ["AGY_GATEWAY_URL"]
+    candidates = []
+    home = os.environ.get("HOME")
+    if home:
+        candidates.append(os.path.join(home, "logs", "gateway.port"))
+    candidates.extend([
+        "/data/user/0/com.agy.dev/files/logs/gateway.port",
+        "/data/user/0/com.agy/files/logs/gateway.port",
+    ])
+    for pfile in candidates:
+        if os.path.isfile(pfile):
+            try:
+                with open(pfile, "r", encoding="utf-8") as f:
+                    p = f.read().strip()
+                if p.isdigit():
+                    return f"http://127.0.0.1:{p}/gateway"
+            except Exception:
+                pass
+    is_dev = (
+        os.environ.get("DEV_MODE") == "1"
+        or os.environ.get("AGY_APPLICATION_ID") == "com.agy.dev"
+        or "com.agy.dev" in (home or "")
+    )
+    return "http://127.0.0.1:45161/gateway" if is_dev else "http://127.0.0.1:45160/gateway"
+
+
+def call_gateway(payload):
+    url = resolve_gateway_url()
+    packet = {"command": "agent_browser", "payload": payload}
+    data = json.dumps(packet).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=25.0) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.URLError as e:
+        return {"ok": False, "error": f"Gateway unreachable at {url}: {e}"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+CORE_SKILL_TEXT = """# agent-browser Core Loop (Android WebView Edition)
+1. agent-browser open <url> [--visible]
+2. agent-browser snapshot -i
+   Returns compact accessibility elements with refs like [ref=e1], [ref=e2].
+3. Act on refs:
+   - agent-browser click @e1
+   - agent-browser fill @e2 "hello"
+   - agent-browser press Enter
+   - agent-browser scroll down 500
+4. Re-snapshot after navigation or DOM changes:
+   - agent-browser snapshot -i
+5. Inspect & verify:
+   - agent-browser get url | title | text @e1
+   - agent-browser console | errors
+   - agent-browser screenshot [path]
+   - agent-browser show | hide
+"""
+
+
+def run_mcp_server():
+    tools = [
+        {"name": "browser_open", "description": "Open a URL in the Antigravity in-app browser", "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}, "visible": {"type": "boolean"}}, "required": ["url"]}},
+        {"name": "browser_snapshot", "description": "Get compact interactive accessibility snapshot with @e1/@e2 refs", "inputSchema": {"type": "object", "properties": {"interactive": {"type": "boolean"}, "compact": {"type": "boolean"}}}},
+        {"name": "browser_click", "description": "Click an element by @ref or CSS selector or text=...", "inputSchema": {"type": "object", "properties": {"target": {"type": "string"}}, "required": ["target"]}},
+        {"name": "browser_fill", "description": "Fill input/textarea value by @ref or selector", "inputSchema": {"type": "object", "properties": {"target": {"type": "string"}, "value": {"type": "string"}}, "required": ["target", "value"]}},
+        {"name": "browser_press", "description": "Press a keyboard key (Enter, Tab, Escape, ArrowDown)", "inputSchema": {"type": "object", "properties": {"key": {"type": "string"}, "target": {"type": "string"}}, "required": ["key"]}},
+        {"name": "browser_scroll", "description": "Scroll page or container", "inputSchema": {"type": "object", "properties": {"direction": {"type": "string"}, "amount": {"type": "integer"}, "target": {"type": "string"}}}},
+        {"name": "browser_get", "description": "Get url, title, text, html, value, or attr", "inputSchema": {"type": "object", "properties": {"what": {"type": "string"}, "target": {"type": "string"}, "attr": {"type": "string"}}, "required": ["what"]}},
+        {"name": "browser_screenshot", "description": "Capture PNG screenshot of current browser page", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}}},
+        {"name": "browser_eval", "description": "Evaluate JavaScript expression on page", "inputSchema": {"type": "object", "properties": {"script": {"type": "string"}}, "required": ["script"]}},
+        {"name": "browser_console", "description": "Read captured console logs", "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "browser_errors", "description": "Read captured uncaught page errors", "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "browser_close", "description": "Hide and reset browser tab", "inputSchema": {"type": "object", "properties": {}}},
+    ]
+
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except Exception:
+            continue
+        req_id = msg.get("id")
+        method = msg.get("method", "")
+        params = msg.get("params") or {}
+
+        if method == "initialize":
+            res = {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "agent-browser-android", "version": "1.0.0"},
+            }
+        elif method == "notifications/initialized":
+            continue
+        elif method == "tools/list":
+            res = {"tools": tools}
+        elif method == "tools/call":
+            tname = params.get("name", "")
+            args = params.get("arguments") or {}
+            action = tname.replace("browser_", "") if tname.startswith("browser_") else tname
+            payload = dict(args)
+            payload["action"] = action
+            if action == "snapshot" and "interactive" not in payload:
+                payload["interactive"] = True
+            gw_resp = call_gateway(payload)
+            text = gw_resp.get("snapshot") if action == "snapshot" and gw_resp.get("ok") else json.dumps(gw_resp, indent=2)
+            res = {"content": [{"type": "text", "text": text or json.dumps(gw_resp)}], "isError": not gw_resp.get("ok", False)}
+        else:
+            if req_id is None:
+                continue
+            out = {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
+            sys.stdout.write(json.dumps(out) + "\n")
+            sys.stdout.flush()
+            continue
+
+        if req_id is not None:
+            out = {"jsonrpc": "2.0", "id": req_id, "result": res}
+            sys.stdout.write(json.dumps(out) + "\n")
+            sys.stdout.flush()
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help", "help"):
+        print(CORE_SKILL_TEXT)
+        return 0
+
+    json_out = "--json" in args
+    visible = "--visible" in args or "--headed" in args
+    clean_args = [a for a in args if a not in ("--json", "--visible", "--headed")]
+    if not clean_args:
+        print(CORE_SKILL_TEXT)
+        return 0
+
+    cmd = clean_args[0].lower()
+    rest = clean_args[1:]
+
+    if cmd == "mcp":
+        run_mcp_server()
+        return 0
+
+    if cmd == "skills":
+        print(CORE_SKILL_TEXT)
+        return 0
+
+    payload = {"action": cmd}
+    if visible:
+        payload["visible"] = True
+
+    if cmd in ("open", "goto", "navigate"):
+        if not rest:
+            print("Usage: agent-browser open <url>", file=sys.stderr)
+            return 2
+        payload["url"] = rest[0]
+    elif cmd == "snapshot":
+        payload["interactive"] = "-i" in rest or "--interactive" in rest or not rest
+        payload["compact"] = "-c" in rest or "--compact" in rest
+    elif cmd in ("click", "dblclick", "hover", "focus", "check", "uncheck", "highlight"):
+        if not rest:
+            print(f"Usage: agent-browser {cmd} <@ref|selector>", file=sys.stderr)
+            return 2
+        payload["target"] = rest[0]
+    elif cmd in ("fill", "type", "select"):
+        if len(rest) < 2:
+            print(f"Usage: agent-browser {cmd} <@ref|selector> <value>", file=sys.stderr)
+            return 2
+        payload["target"] = rest[0]
+        payload["value"] = " ".join(rest[1:])
+    elif cmd == "press":
+        payload["key"] = rest[0] if rest else "Enter"
+        if len(rest) > 1:
+            payload["target"] = rest[1]
+    elif cmd == "scroll":
+        payload["direction"] = rest[0] if rest else "down"
+        if len(rest) > 1 and rest[1].isdigit():
+            payload["amount"] = int(rest[1])
+    elif cmd == "get":
+        payload["what"] = rest[0] if rest else "url"
+        if len(rest) > 1:
+            payload["target"] = rest[1]
+        if len(rest) > 2:
+            payload["attr"] = rest[2]
+    elif cmd == "is":
+        payload["what"] = rest[0] if rest else "visible"
+        if len(rest) > 1:
+            payload["target"] = rest[1]
+    elif cmd == "eval":
+        payload["script"] = " ".join(rest)
+    elif cmd == "screenshot":
+        if rest:
+            payload["path"] = rest[0]
+    elif cmd == "wait":
+        if rest:
+            if rest[0].isdigit():
+                payload["ms"] = int(rest[0])
+            else:
+                payload["target"] = rest[0]
+
+    resp = call_gateway(payload)
+    if json_out:
+        print(json.dumps(resp, indent=2))
+    elif cmd == "snapshot" and resp.get("ok"):
+        print(f"# {resp.get('title', '')} ({resp.get('url', '')})")
+        print(resp.get("snapshot", ""))
+    elif cmd in ("get",) and resp.get("ok") and "value" in resp:
+        print(resp["value"])
+    else:
+        print(json.dumps(resp, indent=2))
+    return 0 if resp.get("ok", False) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

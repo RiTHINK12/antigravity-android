@@ -29,8 +29,38 @@ public final class DocumentsContractHelper {
                 return null;
             }
             String baseStorage = Environment.getExternalStorageDirectory().getAbsolutePath();
+            String authority = treeUri.getAuthority();
 
-            // Format is often "primary:Documents/my-project" or "<volume-uuid>:folder"
+            // Raw path URIs from external storage / Downloads provider
+            if (documentId.startsWith("raw:")) {
+                String rawPath = documentId.substring("raw:".length());
+                if (!rawPath.isEmpty()) {
+                    return rawPath;
+                }
+            }
+
+            // Downloads provider URIs ("downloads", "msd:...", or authority com.android.providers.downloads.documents)
+            if ("downloads".equalsIgnoreCase(documentId)
+                    || "com.android.providers.downloads.documents".equalsIgnoreCase(authority)) {
+                File downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if ("downloads".equalsIgnoreCase(documentId)) {
+                    return downloadsDir != null ? downloadsDir.getAbsolutePath() : new File(baseStorage, "Download").getAbsolutePath();
+                }
+                if (documentId.startsWith("msd:") || documentId.startsWith("msf:")) {
+                    return downloadsDir != null ? downloadsDir.getAbsolutePath() : new File(baseStorage, "Download").getAbsolutePath();
+                }
+            }
+
+            // Format is often "primary:Documents/my-project" or "home:my-project" or "<volume-uuid>:folder"
+            if (documentId.startsWith("home:")) {
+                String subPath = documentId.substring("home:".length());
+                if (subPath.startsWith("/")) {
+                    subPath = subPath.substring(1);
+                }
+                File docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
+                String docsRoot = docs != null ? docs.getAbsolutePath() : new File(baseStorage, "Documents").getAbsolutePath();
+                return subPath.isEmpty() ? docsRoot : new File(docsRoot, subPath).getAbsolutePath();
+            }
             if (documentId.startsWith("primary:")) {
                 String subPath = documentId.substring("primary:".length());
                 if (subPath.startsWith("/")) {

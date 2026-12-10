@@ -15,9 +15,12 @@
   - Linux Userspace Prefix (`$PREFIX`): `$HOME/usr` (`/data/user/0/com.agy/files/usr`).
   - Binary Directory: `$PREFIX/bin`.
   - Runtime Internals: `$HOME/runtime/bin`.
-  - External / Shared Storage: `/storage/emulated/0` (Projects typically reside in `/storage/emulated/0/Documents/`).
+  - External / Shared Storage: `/storage/emulated/0` (Projects typically reside in `/storage/emulated/0/Documents/` or `/storage/emulated/0/Download/`).
   - AI State & Config: `$HOME/.gemini/config/`.
   - Conversation Brain & Artifacts: `$HOME/.gemini/antigravity-app/brain/<conversation-id>/`.
+
+> [!IMPORTANT]
+> **Built-In Browser Mandate (`agent-browser`):** Whenever the user asks to open a website, browse, search, fill a form, click UI, test a local server (`localhost:3000`, etc.), or perform any web task, **ALWAYS** use `agent-browser` (either via the `agent-browser` MCP server or `agent-browser open <url> --visible`, `agent-browser snapshot -i`, `agent-browser click @e1`, `agent-browser fill @e2 "..."`). Passing `--visible` opens the live half-screen Chromium browser beside the chat so the user can watch and interact.
 
 ---
 
@@ -176,3 +179,29 @@ agy-notify cancel -t "Build Finished"
 - **Documentation Sync:** Every module (`modules/*`, `app/`, `web/`, `env/`) must maintain an accurate, concise `README.md`. Any change to code, interfaces, or flags MUST be accompanied by immediate documentation updates.
 - **No Hardcoded Crutches:** Avoid hardcoding paths or assumptions where dynamic calculation (`$PREFIX`, `$HOME`, `$PROJECT_ROOT`) is possible.
 - **Clean State:** Keep working trees clean, avoid creating dead or duplicated state, and do not commit temporary build artifacts.
+
+---
+
+## 8. Agent Browser, Android System Access & Gravitas
+
+- **Interactive Browser (`agent-browser`):**
+  Use `agent-browser` (or the `agent-browser` MCP server) to open URLs inside the built-in Chromium WebView panel, take accessibility snapshots (`@e1`, `@e2` refs), click/fill forms, read console/errors, and capture screenshots:
+  ```bash
+  agent-browser open http://127.0.0.1:3000 --visible
+  agent-browser snapshot -i
+  agent-browser click @e1
+  agent-browser fill @e2 "hello"
+  agent-browser screenshot
+  ```
+- **Android System Inspection & Deployment (`agy-android`):**
+  Explore storage (`/storage/emulated/0/Download`, etc.), check permissions, inspect running apps/logs/UI, check listening ports, and deploy APKs:
+  ```bash
+  agy-android permissions
+  agy-android running
+  agy-android packages
+  agy-android inspect logcat <pkg>
+  agy-android ports
+  agy-android deploy /storage/emulated/0/Download/app.apk
+  ```
+- **Gravitas Reliability Skills (`/gravitas`):**
+  Gravitas (`gravitas`, `gravitas-highstakes`, `gravitas-python`, `gravitas-typescript`) is pre-seeded in `$HOME/.gemini/antigravity/skills/` and `$HOME/.agents/skills/` for evidence-backed planning, scoped implementation, and verification.

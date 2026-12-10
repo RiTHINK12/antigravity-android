@@ -41,6 +41,9 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <permission
         android:name="com.agy.permission.INTERNAL_BROADCAST"
         android:protectionLevel="signature" />
@@ -120,6 +123,14 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.agy.ACTION_TORCH" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="com.agy.ui.PromptActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.agy.ACTION_PROMPT_RESPONSE" />
             </intent-filter>
         </receiver>
 

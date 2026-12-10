@@ -3,10 +3,17 @@ package com.agy.gateway.handlers;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.RemoteInput;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Build;
 import android.util.Log;
 
+import com.agy.ui.MainActivity;
+import com.agy.ui.PromptActionReceiver;
+
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -83,6 +90,58 @@ public final class NotificationHandler {
                     .setSmallIcon(icon)
                     .setOngoing(ongoing)
                     .setAutoCancel(!ongoing);
+
+            if (message != null && message.length() > 40) {
+                builder.setStyle(new Notification.BigTextStyle().bigText(message));
+            }
+
+            Intent openIntent = new Intent(context, MainActivity.class);
+            openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int openFlags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+            builder.setContentIntent(PendingIntent.getActivity(context, id, openIntent, openFlags));
+
+            JSONArray actions = payload.optJSONArray("actions");
+            boolean allowReply = payload.optBoolean("allowReply", false);
+            String promptId = payload.optString("promptId", "");
+            if (actions != null && actions.length() > 0) {
+                int maxBtns = allowReply ? 2 : 3;
+                int count = Math.min(maxBtns, actions.length());
+                for (int i = 0; i < count; i++) {
+                    JSONObject actObj = actions.optJSONObject(i);
+                    String label = actObj != null ? actObj.optString("label", "") : actions.optString(i, "");
+                    if (label == null || label.isEmpty()) continue;
+                    Intent actIntent = new Intent(context, PromptActionReceiver.class);
+                    actIntent.setAction(PromptActionReceiver.ACTION_PROMPT_RESPONSE);
+                    actIntent.putExtra(PromptActionReceiver.EXTRA_PROMPT_ID, promptId);
+                    actIntent.putExtra(PromptActionReceiver.EXTRA_ACTION_INDEX, i);
+                    actIntent.putExtra(PromptActionReceiver.EXTRA_NOTIF_ID, id);
+                    actIntent.putExtra(PromptActionReceiver.EXTRA_NOTIF_TAG, tag);
+                    int actFlags = PendingIntent.FLAG_UPDATE_CURRENT
+                            | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+                    PendingIntent pi = PendingIntent.getBroadcast(context, (id * 10) + i, actIntent, actFlags);
+                    builder.addAction(new Notification.Action.Builder(icon, label, pi).build());
+                }
+            }
+
+            if (allowReply && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                RemoteInput remoteInput = new RemoteInput.Builder(PromptActionReceiver.KEY_REPLY_TEXT)
+                        .setLabel("Type reply & send...")
+                        .build();
+                Intent replyIntent = new Intent(context, PromptActionReceiver.class);
+                replyIntent.setAction(PromptActionReceiver.ACTION_PROMPT_RESPONSE);
+                replyIntent.putExtra(PromptActionReceiver.EXTRA_PROMPT_ID, promptId);
+                replyIntent.putExtra(PromptActionReceiver.EXTRA_ACTION_INDEX, -1);
+                replyIntent.putExtra(PromptActionReceiver.EXTRA_NOTIF_ID, id);
+                replyIntent.putExtra(PromptActionReceiver.EXTRA_NOTIF_TAG, tag);
+                int replyFlags = PendingIntent.FLAG_UPDATE_CURRENT
+                        | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                PendingIntent replyPi = PendingIntent.getBroadcast(context, (id * 10) + 9, replyIntent, replyFlags);
+                Notification.Action replyAction = new Notification.Action.Builder(icon, "Reply", replyPi)
+                        .addRemoteInput(remoteInput)
+                        .build();
+                builder.addAction(replyAction);
+            }
 
             if (progress >= 0) {
                 builder.setProgress(100, Math.min(100, Math.max(0, progress)), false);

@@ -3,15 +3,21 @@ package com.agy.bridge;
 import android.content.Context;
 import android.webkit.JavascriptInterface;
 
+import com.agy.core.CoreRuntimeState;
+import com.agy.gateway.GatewayDispatcher;
 import com.agy.runtime.RuntimeManager;
 import com.agy.shell.ShizukuBridge;
 import com.agy.theme.ThemeManager;
 import com.agy.ui.MainActivity;
 
+import org.json.JSONObject;
+
 import java.lang.ref.WeakReference;
 import java.nio.charset.Charset;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Minimal, low-privilege JavaScript bridge for the app UI. It is visible to
@@ -24,12 +30,15 @@ public final class AndroidBridge {
     private final ThemeBridge themeBridge;
     private final EngineBridge engine;
     private final EngineConfigJson config;
+    private final Context appContext;
+    private final ExecutorService gatewayExecutor = Executors.newCachedThreadPool();
     private final String blobBridgeToken = createBlobBridgeToken();
     private volatile WeakReference<MainActivity> activityRef;
 
     public AndroidBridge(Context context, RuntimeManager runtime,
                          ShizukuBridge shizuku, ThemeManager theme) {
         Context appContext = context.getApplicationContext();
+        this.appContext = appContext;
         this.themeBridge = new ThemeBridge(theme);
         this.engine = new EngineBridge(runtime);
         this.config = new EngineConfigJson(appContext, runtime, engine, shizuku, themeBridge);
@@ -135,6 +144,44 @@ public final class AndroidBridge {
             com.agy.ui.download.FileDownloader.handleBlobData(
                     act, base64Data, filename, mimeType);
         }
+    }
+
+    /**
+     * Dispatches a SystemGatewayServer command on behalf of the trusted top-level UI
+     * (protected by the per-session native bridge token) and returns asynchronously
+     * via window.__agOnGatewayResponse(callId, jsonString).
+     */
+    @JavascriptInterface
+    public void gatewayCallAsync(String token, final String callId, final String command, final String payloadJson) {
+        if (!matchesNativeBridgeToken(token) || command == null || callId == null) {
+            return;
+        }
+        gatewayExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                JSONObject result;
+                try {
+                    GatewayDispatcher dispatcher = CoreRuntimeState.getOrCreateDispatcher(appContext);
+                    JSONObject payload = (payloadJson != null && !payloadJson.trim().isEmpty())
+                            ? new JSONObject(payloadJson)
+                            : new JSONObject();
+                    result = dispatcher.dispatch(command, payload);
+                } catch (Throwable t) {
+                    result = new JSONObject();
+                    try {
+                        result.put("ok", false);
+                        result.put("error", t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
+                    } catch (Exception ignored) {}
+                }
+                final String encoded = JSONObject.quote(result.toString());
+                final String idQuoted = JSONObject.quote(callId);
+                final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
+                if (act != null) {
+                    act.evaluateMainJs("window.__agOnGatewayResponse && window.__agOnGatewayResponse("
+                            + idQuoted + "," + encoded + ");");
+                }
+            }
+        });
     }
 
     private boolean matchesNativeBridgeToken(String candidate) {

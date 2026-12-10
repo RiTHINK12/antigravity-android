@@ -49,6 +49,7 @@ public final class SystemGatewayServer {
         this.port = port;
         this.logBuffer = logBuffer;
         this.dispatcher = new GatewayDispatcher(context, logBuffer);
+        com.agy.core.CoreRuntimeState.activeDispatcher = this.dispatcher;
     }
 
     public synchronized void start() {
@@ -78,7 +79,7 @@ public final class SystemGatewayServer {
                 while (running && !serverSocket.isClosed()) {
                     try {
                         Socket client = serverSocket.accept();
-                        client.setSoTimeout(3000);
+                        client.setSoTimeout(30000);
                         executor.submit(() -> handleClient(client));
                     } catch (Exception e) {
                         if (!running) break;
