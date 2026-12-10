@@ -127,6 +127,10 @@ public final class GatewayDispatcher {
                 return pluginsHandler.handleList(payload);
             case "plugins_save_mcp":
                 return pluginsHandler.handleSaveMcp(payload);
+            case "plugins_install_archive":
+                return pluginsHandler.handleInstallArchive(payload);
+            case "plugins_uninstall":
+                return pluginsHandler.handleUninstall(payload);
             case "check_update":
                 return com.agy.ui.UpdateChecker.checkNowBlocking(com.agy.ui.MainActivity.activeActivity);
             default:

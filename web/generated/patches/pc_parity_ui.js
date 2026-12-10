@@ -122,8 +122,8 @@ var CATALOG_ITEMS = [
     "kindCase": "plugin",
     "group": "google-workspace",
     "logo": "https://www.gstatic.com/images/branding/productlogos/docs_2026/v2/web/192px.svg",
-    "archiveUrl": "https://www.gstatic.com/antigravity/plugins/gdocs/gdocs.zip?v=fc28982dd336",
-    "version": "0.0.10",
+    "archiveUrl": "https://www.gstatic.com/antigravity/plugins/gdocs/gdocs.zip?v=fa449287c412",
+    "version": "0.0.11",
     "keywords": "",
     "installType": "archive"
   },
@@ -136,8 +136,8 @@ var CATALOG_ITEMS = [
     "kindCase": "plugin",
     "group": "google-workspace",
     "logo": "https://www.gstatic.com/images/branding/productlogos/sheets_2026/v2/web/192px.svg",
-    "archiveUrl": "https://www.gstatic.com/antigravity/plugins/gsheets/gsheets.zip?v=8ea9ad6da415",
-    "version": "0.0.9",
+    "archiveUrl": "https://www.gstatic.com/antigravity/plugins/gsheets/gsheets.zip?v=def1932e8615",
+    "version": "0.0.10",
     "keywords": "",
     "installType": "archive"
   },
@@ -150,8 +150,8 @@ var CATALOG_ITEMS = [
     "kindCase": "plugin",
     "group": "google-workspace",
     "logo": "https://www.gstatic.com/images/branding/productlogos/slides_2026/v2/web/192px.svg",
-    "archiveUrl": "https://www.gstatic.com/antigravity/plugins/gslides/gslides.zip?v=ac4f5cd7b22e",
-    "version": "0.0.9",
+    "archiveUrl": "https://www.gstatic.com/antigravity/plugins/gslides/gslides.zip?v=81e541b01626",
+    "version": "0.0.10",
     "keywords": "",
     "installType": "archive"
   },
@@ -164,8 +164,8 @@ var CATALOG_ITEMS = [
     "kindCase": "plugin",
     "group": "google-workspace",
     "logo": "https://www.gstatic.com/images/branding/productlogos/drive_2026/v2/web/192px.svg",
-    "archiveUrl": "https://www.gstatic.com/antigravity/plugins/gdrive/gdrive.zip?v=23ba8906e988",
-    "version": "0.0.12",
+    "archiveUrl": "https://www.gstatic.com/antigravity/plugins/gdrive/gdrive.zip?v=1df77f48ce7e",
+    "version": "0.0.13",
     "keywords": "",
     "installType": "archive"
   },
@@ -178,8 +178,8 @@ var CATALOG_ITEMS = [
     "kindCase": "plugin",
     "group": "google-workspace",
     "logo": "https://www.gstatic.com/images/branding/productlogos/calendar_2026/v2/web/192px.svg",
-    "archiveUrl": "https://www.gstatic.com/antigravity/plugins/gcalendar/gcalendar.zip?v=567152f029a3",
-    "version": "0.0.9",
+    "archiveUrl": "https://www.gstatic.com/antigravity/plugins/gcalendar/gcalendar.zip?v=d88b1dd27ede",
+    "version": "0.0.10",
     "keywords": "",
     "installType": "archive"
   },
@@ -192,8 +192,8 @@ var CATALOG_ITEMS = [
     "kindCase": "plugin",
     "group": "google-workspace",
     "logo": "https://www.gstatic.com/images/branding/productlogos/gmail_2020q4/v11/192px.svg",
-    "archiveUrl": "https://www.gstatic.com/antigravity/plugins/gmail/gmail.zip?v=e0777bb3de1a",
-    "version": "0.0.8",
+    "archiveUrl": "https://www.gstatic.com/antigravity/plugins/gmail/gmail.zip?v=28ee4d4ac297",
+    "version": "0.0.9",
     "keywords": "",
     "installType": "archive"
   },
@@ -514,8 +514,8 @@ var CATALOG_ITEMS = [
     "kindCase": "plugin",
     "group": "design-creative-media",
     "logo": "https://www.gstatic.com/antigravity/plugins-partners/canva/assets/logo-canva.svg?v=73bec43682b8",
-    "archiveUrl": "https://www.gstatic.com/antigravity/plugins-partners/canva/canva.zip?v=d5184bd0c780",
-    "version": "1.0.0-agy.b0e08437",
+    "archiveUrl": "https://www.gstatic.com/antigravity/plugins-partners/canva/canva.zip?v=e8db9692abd4",
+    "version": "1.2.0-agy.6746c964",
     "keywords": "canva design presentation social media brand kit ai generation flyer poster graphic design marketing",
     "installType": "archive"
   },
@@ -2132,6 +2132,37 @@ function getCatalogItem(params) {
   return Promise.resolve({ customization: toProtoEntry(it), preview: preview });
 }
 
+function readInstalledMap() {
+  try {
+    var raw = localStorage.getItem('agy.installedCatalog');
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) { return {}; }
+}
+
+function writeInstalledMap(map) {
+  try { localStorage.setItem('agy.installedCatalog', JSON.stringify(map || {})); } catch (e) {}
+}
+
+function syncInstalledFromGateway() {
+  if (typeof gwCall !== 'function') return Promise.resolve({});
+  return gwCall('plugins_list', {}).then(function (data) {
+    var map = readInstalledMap();
+    var arr = data && Array.isArray(data.installedPlugins) ? data.installedPlugins : [];
+    var changed = false;
+    for (var i = 0; i < arr.length; i++) {
+      var p = arr[i];
+      if (p && p.id && !map[p.id]) {
+        map[p.id] = p;
+        changed = true;
+      }
+    }
+    if (changed) writeInstalledMap(map);
+    return map;
+  }).catch(function () { return readInstalledMap(); });
+}
+
+setTimeout(syncInstalledFromGateway, 1200);
+
 function installCatalogItem(params) {
   var id = (params && params.id) || '';
   var it = findCatalogItem(id);
@@ -2149,16 +2180,30 @@ function installCatalogItem(params) {
   }
   if (it.installType === 'archive' && it.archiveUrl) {
     var slug = (it.name || 'plugin').replace(/[^a-zA-Z0-9._-]+/g, '-');
-    var dest1 = '/data/user/0/com.agy/files/.gemini/antigravity/plugins/' + slug;
-    var dest2 = '/data/user/0/com.agy/files/.gemini/antigravity-app/plugins/' + slug;
-    var zipPath = '/data/user/0/com.agy/cache/agp_' + slug + '.zip';
-    var url = it.archiveUrl.replace(/'/g, "'\\''");
-    var cmd = "mkdir -p '" + dest1 + "' '" + dest2 + "' && " +
-      "(curl -fsSL '" + url + "' -o '" + zipPath + "' || wget -qO '" + zipPath + "' '" + url + "' || python3 -c \"import urllib.request; urllib.request.urlretrieve('" + url + "', '" + zipPath + "')\") && " +
-      "(python3 -c \"import zipfile; z=zipfile.ZipFile('" + zipPath + "'); z.extractall('" + dest1 + "'); z.extractall('" + dest2 + "')\" || (unzip -oq '" + zipPath + "' -d '" + dest1 + "' && unzip -oq '" + zipPath + "' -d '" + dest2 + "')) && " +
-      "rm -f '" + zipPath + "'";
-    return gwCall('exec', { command: cmd }).then(function () {
-      return { success: true, message: 'Installed ' + it.displayName, installDir: dest1 };
+    return gwCall('plugins_install_archive', {
+      id: it.id,
+      name: slug,
+      displayName: it.displayName,
+      marketplace: it.marketplace || '',
+      description: it.description || '',
+      url: it.archiveUrl
+    }).then(function (res) {
+      if (!res || !res.ok) {
+        return { success: false, message: (res && res.error) || ('Failed to install ' + it.displayName) };
+      }
+      var dir = res.installDir || ('/data/user/0/com.agy/files/.gemini/config/plugins/' + slug);
+      var map = readInstalledMap();
+      map[it.id] = {
+        id: it.id,
+        name: slug,
+        displayName: it.displayName,
+        marketplace: it.marketplace || '',
+        description: it.description || '',
+        path: dir,
+        installType: 'archive'
+      };
+      writeInstalledMap(map);
+      return { success: true, message: 'Installed ' + it.displayName, installDir: dir };
     });
   }
   if (it.installType === 'mcp' && it.mcpConfig) {
@@ -2167,8 +2212,25 @@ function installCatalogItem(params) {
       if (!cfg.mcpServers) cfg.mcpServers = {};
       cfg.mcpServers[it.mcpName || it.name] = it.mcpConfig;
       return gwCall('plugins_save_mcp', { content: JSON.stringify(cfg, null, 2) });
-    }).then(function () {
-      return { success: true, message: 'Installed MCP server ' + it.name, installDir: '/data/user/0/com.agy/files/.gemini/antigravity' };
+    }).then(function (res) {
+      if (res && res.ok === false) {
+        return { success: false, message: res.error || ('Failed to save MCP server ' + it.name) };
+      }
+      var mcpKey = it.mcpName || it.name;
+      var dir = '/data/user/0/com.agy/files/.gemini/config/plugins/' + mcpKey;
+      var map = readInstalledMap();
+      map[it.id] = {
+        id: it.id,
+        name: mcpKey,
+        displayName: it.displayName,
+        marketplace: it.marketplace || '',
+        description: it.description || '',
+        path: dir,
+        installType: 'mcp',
+        mcpName: mcpKey
+      };
+      writeInstalledMap(map);
+      return { success: true, message: 'Installed MCP server ' + it.name, installDir: dir };
     });
   }
   var sslug = (it.name || 'skill').replace(/[^a-zA-Z0-9._-]+/g, '-');
@@ -2178,16 +2240,104 @@ function installCatalogItem(params) {
   return Promise.all([
     gwCall('fs_write', { path: p1, content: md }),
     gwCall('fs_write', { path: p2, content: md })
-  ]).then(function () {
-    return { success: true, message: 'Installed skill ' + sslug, installDir: '/data/user/0/com.agy/files/.gemini/antigravity/skills/' + sslug };
+  ]).then(function (results) {
+    var ok = results && results[0] && results[0].ok !== false;
+    if (!ok) {
+      return { success: false, message: (results && results[0] && results[0].error) || ('Failed to install skill ' + sslug) };
+    }
+    var dir = '/data/user/0/com.agy/files/.gemini/antigravity/skills/' + sslug;
+    var map = readInstalledMap();
+    map[it.id] = {
+      id: it.id,
+      name: sslug,
+      displayName: it.displayName,
+      marketplace: it.marketplace || '',
+      description: it.description || '',
+      path: dir,
+      installType: 'skill'
+    };
+    writeInstalledMap(map);
+    return { success: true, message: 'Installed skill ' + sslug, installDir: dir };
   });
+}
+
+function uninstallCatalogItem(pluginIdOrPath) {
+  var map = readInstalledMap();
+  var foundKey = null;
+  var entry = null;
+  var keys = Object.keys(map);
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    var e = map[k];
+    if (k === pluginIdOrPath || (e && (e.path === pluginIdOrPath || e.name === pluginIdOrPath))) {
+      foundKey = k;
+      entry = e;
+      break;
+    }
+  }
+  if (foundKey) {
+    delete map[foundKey];
+    writeInstalledMap(map);
+  }
+  if (typeof gwCall === 'function') {
+    return gwCall('plugins_uninstall', {
+      id: entry ? entry.id : pluginIdOrPath,
+      name: entry ? entry.name : '',
+      path: entry ? entry.path : pluginIdOrPath,
+      mcpName: entry ? (entry.mcpName || '') : ''
+    }).then(function (res) {
+      return { success: !res || res.ok !== false };
+    });
+  }
+  return Promise.resolve({ success: true });
+}
+
+function mergeInstalledPlugins(plugins) {
+  var list = Array.isArray(plugins) ? plugins.slice() : [];
+  var map = readInstalledMap();
+  var keys = Object.keys(map);
+  for (var i = 0; i < keys.length; i++) {
+    var e = map[keys[i]];
+    if (!e || !e.id) continue;
+    var matched = false;
+    for (var j = 0; j < list.length; j++) {
+      var p = list[j];
+      if (!p) continue;
+      if ((p.installedFrom && p.installedFrom.id === e.id) || p.path === e.path || p.name === e.name) {
+        if (!p.installedFrom) {
+          list[j] = Object.assign({}, p, { installedFrom: { id: e.id, marketplace: e.marketplace || '' } });
+        }
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      list.push({
+        name: e.displayName || e.name || e.id,
+        path: e.path || ('/data/user/0/com.agy/files/.gemini/config/plugins/' + (e.name || 'plugin')),
+        description: e.description || '',
+        disabled: false,
+        forceDisabled: false,
+        installedFrom: { id: e.id, marketplace: e.marketplace || '' },
+        skills: e.installType === 'skill' ? [{ name: e.name, description: e.description || '', path: (e.path || '') + '/SKILL.md' }] : [],
+        mcpServers: e.installType === 'mcp' ? [{ name: e.mcpName || e.name }] : [],
+        agents: [],
+        rules: [],
+        sidecars: []
+      });
+    }
+  }
+  return list;
 }
 
 window.__agMarketplaceFallback = {
   has: function (id) { return !!id && (!!findCatalogItem(id) || id.indexOf('custom/') === 0); },
   search: searchCatalog,
   get: getCatalogItem,
-  install: installCatalogItem
+  install: installCatalogItem,
+  uninstall: uninstallCatalogItem,
+  mergePlugins: mergeInstalledPlugins,
+  sync: syncInstalledFromGateway
 };
 
 /* pc_parity_ui/panels.js - On-demand native-styled modals for Browser, Side Question & Open IDE (no floating dock) */

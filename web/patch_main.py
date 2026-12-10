@@ -207,6 +207,15 @@ def patch_main(file_path):
                 'searchMarketplace:async n=>f(q=>q.searchMarketplace(p(zia,\n{query:n.query??"",groupId:n.groupId??"",pageToken:n.pageToken??""}))),getMarketplaceCustomization:async n=>f(q=>q.getMarketplaceCustomization(p(Aia,{id:n.id,includePreview:n.includePreview??!1}))),getMarketplaceBundles:async n=>f(q=>q.getMarketplaceBundles(p(yia,{ids:n.ids??[]}))),installCustomization:async n=>f(q=>q.installCustomization(p(Bia,{id:n.id}))),',
                 'searchMarketplace:async n=>{try{let r=await f(q=>q.searchMarketplace(p(zia,\n{query:n.query??"",groupId:n.groupId??"",pageToken:n.pageToken??""})));if(r?.customizations?.length)return r;console.warn("[AGY_MKT] empty searchMarketplace:",JSON.stringify(r||{}))}catch(e){console.warn("[AGY_MKT] searchMarketplace err:",e?.message||String(e))}return window.__agMarketplaceFallback?window.__agMarketplaceFallback.search(n):{customizations:[],groups:[]}},getMarketplaceCustomization:async n=>window.__agMarketplaceFallback?.has(n.id)?window.__agMarketplaceFallback.get(n):f(q=>q.getMarketplaceCustomization(p(Aia,{id:n.id,includePreview:n.includePreview??!1}))),getMarketplaceBundles:async n=>f(q=>q.getMarketplaceBundles(p(yia,{ids:n.ids??[]}))),installCustomization:async n=>window.__agMarketplaceFallback?.has(n.id)?window.__agMarketplaceFallback.install(n):f(q=>q.installCustomization(p(Bia,{id:n.id}))),',
             ),
+            # Merge gateway-installed marketplace plugins/skills/MCPs into installedPlugins state & support uninstall
+            (
+                'function zW(a){var b=a.plugins.map(',
+                'function zW(a){var b=(window.__agMarketplaceFallback?.mergePlugins?window.__agMarketplaceFallback.mergePlugins(a.plugins):a.plugins).map(',
+            ),
+            (
+                'deletePlugin:async n=>f(async q=>{var r=p(sia);\nr.pluginId=n.pluginId;return q.deletePlugin(r)}),',
+                'deletePlugin:async n=>{if(window.__agMarketplaceFallback?.uninstall){try{await window.__agMarketplaceFallback.uninstall(n.pluginId)}catch{}}return f(async q=>{var r=p(sia);\nr.pluginId=n.pluginId;return q.deletePlugin(r)}).catch(()=>({success:!0}))},',
+            ),
         ]
         applied = 0
         for old, new in pc_replacements:
