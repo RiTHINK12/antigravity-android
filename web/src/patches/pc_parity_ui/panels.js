@@ -463,7 +463,7 @@ function renderSystemModal(body) {
         gwCall('check_update', {}).then(function (r) {
           if (!r || !r.ok) { alert('Update check failed (check internet connection).'); return; }
           if (r.updateAvailable) alert('Update available: ' + r.latestTag + ' (current: v' + r.currentVersion + ')');
-          else alert('You are on the latest version (v' + (r.currentVersion || '2.4.1') + ').');
+          else alert('You are on the latest version (v' + (r.currentVersion || '2.4.3') + ').');
         });
       }
     }, 'Check for Updates')

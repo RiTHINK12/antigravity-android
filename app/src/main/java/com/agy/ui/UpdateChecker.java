@@ -234,15 +234,23 @@ public final class UpdateChecker {
             String downloadUrl = htmlUrl;
             JSONArray assets = json.optJSONArray("assets");
             if (assets != null) {
+                String fallbackApkUrl = "";
                 for (int i = 0; i < assets.length(); i++) {
                     JSONObject asset = assets.optJSONObject(i);
                     if (asset == null) continue;
                     String name = asset.optString("name", "").toLowerCase();
                     String dl = asset.optString("browser_download_url", "");
-                    if (name.endsWith(".apk") && !dl.isEmpty()) {
+                    if (name.equals("antigravity.apk") && !dl.isEmpty()) {
                         downloadUrl = dl;
+                        fallbackApkUrl = "";
                         break;
                     }
+                    if (name.endsWith(".apk") && !dl.isEmpty() && fallbackApkUrl.isEmpty()) {
+                        fallbackApkUrl = dl;
+                    }
+                }
+                if (!fallbackApkUrl.isEmpty()) {
+                    downloadUrl = fallbackApkUrl;
                 }
             }
 
@@ -265,10 +273,11 @@ public final class UpdateChecker {
                 }
                 String msg = "A new update (" + info.tag + ") is available on GitHub (current: v"
                         + info.currentVersion + ").";
-                if (!info.notes.isEmpty()) {
-                    String preview = info.notes.length() > 280
-                            ? info.notes.substring(0, 280) + "..."
-                            : info.notes;
+                String cleanNotes = cleanReleaseNotes(info.notes);
+                if (!cleanNotes.isEmpty()) {
+                    String preview = cleanNotes.length() > 350
+                            ? cleanNotes.substring(0, 350).trim() + "..."
+                            : cleanNotes;
                     msg += "\n\n" + preview;
                 }
                 new AlertDialog.Builder(activity)
@@ -319,7 +328,39 @@ public final class UpdateChecker {
                 return pi.versionName;
             }
         } catch (Throwable ignored) {}
-        return "2.4.1";
+        return com.agy.BuildConfig.APP_VERSION_NAME;
+    }
+
+    static String cleanReleaseNotes(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "";
+        String s = raw
+                .replaceAll("(?s)<!--.*?-->", " ")
+                .replaceAll("(?i)<br\\s*/?>", "\n")
+                .replaceAll("(?i)</(p|div|h[1-6]|li|tr)>", "\n")
+                .replaceAll("<[^>]+>", " ")
+                .replace("&bull;", "•")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&nbsp;", " ");
+        String[] lines = s.split("\\r?\\n");
+        StringBuilder sb = new StringBuilder();
+        for (String line : lines) {
+            String t = line.trim();
+            if (t.isEmpty()) continue;
+            if (t.matches("^[-*_]{3,}$")) continue;
+            if (t.matches("^\\|[\\s:\\-|]+\\|?$")) continue;
+            t = t.replaceAll("^#{1,6}\\s*", "");
+            if (t.startsWith("|")) {
+                t = t.replaceAll("^\\|\\s*|\\s*\\|$", "").replaceAll("\\s*\\|\\s*", " — ");
+            }
+            t = t.replace("**", "").replace("`", "").replaceAll("\\s{2,}", " ").trim();
+            if (t.isEmpty()) continue;
+            if (sb.length() > 0) sb.append("\n");
+            sb.append(t);
+        }
+        return sb.toString().trim();
     }
 
     static boolean isNewerVersion(String remoteTag, String localVersion) {
